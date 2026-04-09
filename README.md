@@ -1,6 +1,6 @@
 # 🤖⚡💬 
 
-A Streamlit chatbot for critiquing Human-Robot Interaction studies using Google Gemini.
+A Streamlit chatbot for critiquing Human-Robot Interaction studies using Google's Gemini & Vertex AI Platforms.
 
 ### How to run it on your own machine
 

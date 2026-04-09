@@ -4,9 +4,9 @@ A Streamlit chatbot for critiquing Human-Robot Interaction studies using Google'
 
 ### How to run it on your own machine
 
-1. Download the Streamlit application from the "<> Code" button above.
+1. Download the Streamlit application as a .zip file from the "<> Code" button above
 
-2. penv
+2. Start virtual environment
 
 ```
    $ python -m venv .venv          

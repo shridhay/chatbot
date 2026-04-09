@@ -1,55 +1,99 @@
 import streamlit as st
-import google.generativeai as genai
+from google import genai
+import tempfile
+import os
 
-# Show title and description.
 st.title("HRI Study Critique")
 st.write(
-    "This is a simple chatbot that uses Google Gemni's Vertex AI models to generate responses. "
-    "To use this app, you need to provide an OpenAI API key, which you can get [here](https://platform.openai.com/account/api-keys). "
-    "You can also learn how to build this app step by step by [following our tutorial](https://docs.streamlit.io/develop/tutorials/llms/build-conversational-apps)."
+    "Upload an HRI study design as a PDF or paste as plaintext, then chat with Gemini about it. "
+    "Get a Gemini API key at [Google AI Studio](https://aistudio.google.com/app/apikey)."
 )
 
-# Ask user for their OpenAI API key via `st.text_input`.
-# Alternatively, you can store the API key in `./.streamlit/secrets.toml` and access it
-# via `st.secrets`, see https://docs.streamlit.io/develop/concepts/connections/secrets-management
 GOOGLE_API_KEY = st.text_input("Google Gemini API Key", type="password")
 if not GOOGLE_API_KEY:
-    st.info("Please add your Google Gemini API key to continue.", icon="🗝️")
+    st.info("Please provide your Google Gemini API key to continue...", icon="🗝️")
 else:
+    client = genai.Client(api_key=GOOGLE_API_KEY)
 
-    # Create an Google Gemini client.
-    genai.configure(api_key=GOOGLE_API_KEY)
-    model = genai.GenerativeModel("gemini-1.5-flash")
-
-    # Create a session state variable to store the chat messages. This ensures that the
-    # messages persist across reruns.
     if "messages" not in st.session_state:
         st.session_state.messages = []
+    if "gemini_file" not in st.session_state:
+        st.session_state.gemini_file = None
+    if "study_text" not in st.session_state:
+        st.session_state.study_text = None
+
+    # --- Input mode selection ---
+    input_mode = st.radio("How would you like to provide the study design?", ["Upload PDF", "Paste Text"], horizontal=True)
+
+    if input_mode == "Upload PDF":
+        st.session_state.study_text = None
+
+        uploaded_file = st.file_uploader("Upload an HRI study (PDF)", type="pdf")
+
+        if uploaded_file is not None and st.session_state.gemini_file is None:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+                tmp.write(uploaded_file.read())
+                tmp_path = tmp.name
+
+            with st.spinner("Uploading PDF to Gemini..."):
+                st.session_state.gemini_file = client.files.upload(
+                    file=tmp_path,
+                    config=dict(mime_type="application/pdf")
+                )
+
+            os.unlink(tmp_path)
+            st.success(f"'{uploaded_file.name}' uploaded successfully. You can now ask questions about it.")
+
+        if uploaded_file is None and st.session_state.gemini_file is not None:
+            st.session_state.gemini_file = None
+            st.session_state.messages = []
+
+    else:  # Paste Text
+        st.session_state.gemini_file = None
+
+        pasted_text = st.text_area("Paste the study text here", height=200)
+        if pasted_text:
+            st.session_state.study_text = pasted_text
 
     # Display existing chat messages
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
-    if prompt := st.chat_input("Paste an HRI study abstract or ask a question..."):
+    if prompt := st.chat_input("Ask a question about the study..."):
 
-        # Store and display the user message
         st.session_state.messages.append({"role": "user", "content": prompt})
         with st.chat_message("user"):
             st.markdown(prompt)
 
-        # Build conversation history in Gemini's format
+        # Build conversation history in the new client style
         history = [
-            {
-                "role": "user" if m["role"] == "user" else "model",
-                "parts": [m["content"]]
-            }
-            for m in st.session_state.messages[:-1]  # exclude the latest message
+            genai.types.Content(
+                role="user" if m["role"] == "user" else "model",
+                parts=[genai.types.Part(text=m["content"])]
+            )
+            for m in st.session_state.messages[:-1]
         ]
-        
-        # Start a chat session with history and stream the response
-        chat = model.start_chat(history=history)
-        stream = chat.send_message(prompt, stream=True)
+
+        # Build current message parts based on input mode
+        if st.session_state.gemini_file is not None:
+            current_parts = [
+                genai.types.Part(
+                    file_data=genai.types.FileData(file_uri=st.session_state.gemini_file.uri)
+                ),
+                genai.types.Part(text=prompt)
+            ]
+        elif st.session_state.study_text is not None:
+            current_parts = [genai.types.Part(text=f"Here is the study text:\n\n{st.session_state.study_text}\n\n{prompt}")]
+        else:
+            current_parts = [genai.types.Part(text=prompt)]
+
+        stream = client.models.generate_content_stream(
+            model="gemini-2.5-flash",
+            contents=history + [
+                genai.types.Content(role="user", parts=current_parts)
+            ]
+        )
 
         with st.chat_message("assistant"):
             response = st.write_stream(

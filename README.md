@@ -19,10 +19,6 @@ A Streamlit chatbot for critiquing Human-Robot Interaction studies using Google'
 ```
    $ source .venv/bin/activate
 ```
-   On Windows, use:
-```
-   $ .venv\Scripts\activate
-```
 
 5. Install the requirements:
 ```

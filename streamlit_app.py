@@ -11,7 +11,7 @@ st.write(
     "Get a Gemini API key at [Google AI Studio](https://aistudio.google.com/app/apikey)."
 )
 
-REFERENCE_PAPERS_PATH = Path.home() / "Desktop" / "hricritiq-main" /"core"
+REFERENCE_PAPERS_PATH = Path.home() / "Desktop" / "hricritiq-main" / "core"
 
 GOOGLE_API_KEY = st.text_input("Google Gemini API Key", type="password")
 if not GOOGLE_API_KEY:

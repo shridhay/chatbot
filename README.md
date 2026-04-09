@@ -7,7 +7,7 @@ A Streamlit chatbot for critiquing Human-Robot Interaction studies using Google'
 
 2. Open a terminal and navigate to the project folder:
 ```
-   $ cd desktop/hricritiq
+   $ cd desktop/hricritiq_main
 ```
 
 3. Create a virtual environment:

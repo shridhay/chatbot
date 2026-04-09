@@ -1,13 +1,17 @@
 import streamlit as st
 from google import genai
+from pathlib import Path
 import tempfile
 import os
 
 st.title("HRI Study Critique")
 st.write(
-    "Upload an HRI study design as a PDF or paste as plaintext, Gemini will provide feedback on your study design. "
+    "Upload a target study design as a PDF or paste as plaintext. "
+    "Gemini will critique it against a set of reference HRI papers. "
     "Get a Gemini API key at [Google AI Studio](https://aistudio.google.com/app/apikey)."
 )
+
+REFERENCE_PAPERS_PATH = Path.home() / "Desktop" / "core"
 
 GOOGLE_API_KEY = st.text_input("Google Gemini API Key", type="password")
 if not GOOGLE_API_KEY:
@@ -17,57 +21,112 @@ else:
 
     if "messages" not in st.session_state:
         st.session_state.messages = []
-    if "gemini_file" not in st.session_state:
-        st.session_state.gemini_file = None
-    if "study_text" not in st.session_state:
-        st.session_state.study_text = None
+    if "src_files" not in st.session_state:
+        st.session_state.src_files = []
+    if "dst_files" not in st.session_state:
+        st.session_state.dst_files = []
+    if "dst_text" not in st.session_state:
+        st.session_state.dst_text = None
+    if "critique_generated" not in st.session_state:
+        st.session_state.critique_generated = False
 
-    # --- Input mode selection ---
-    input_mode = st.radio("How would you like to provide the study design?", ["Upload PDF", "Paste Text"], horizontal=True)
+    # --- Hardcoded reference papers ---
+    if not st.session_state.src_files:
+        pdf_files = list(REFERENCE_PAPERS_PATH.glob("*.pdf"))
+        if pdf_files:
+            with st.spinner(f"Loading {len(pdf_files)} reference papers..."):
+                for pdf_path in pdf_files:
+                    gemini_file = client.files.upload(
+                        file=str(pdf_path),
+                        config=dict(mime_type="application/pdf")
+                    )
+                    st.session_state.src_files.append(gemini_file)
+            st.success(f"✓ Loaded {len(pdf_files)} reference papers from `{REFERENCE_PAPERS_PATH}`")
+        else:
+            st.warning(f"No PDFs found in `{REFERENCE_PAPERS_PATH}`. Continuing without reference papers.")
+
+    # --- Target study ---
+    st.subheader("Target Study Design")
+    input_mode = st.radio("How would you like to provide the target study?", ["Upload PDF", "Paste Text"], horizontal=True)
 
     if input_mode == "Upload PDF":
-        st.session_state.study_text = None
+        st.session_state.dst_text = None
+        target_upload = st.file_uploader("Upload target study design (PDF)", type="pdf", key="target")
 
-        uploaded_file = st.file_uploader("Upload an HRI study (PDF)", type="pdf")
-
-        if uploaded_file is not None and st.session_state.gemini_file is None:
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
-                tmp.write(uploaded_file.read())
-                tmp_path = tmp.name
-
-            with st.spinner("Uploading PDF to Gemini..."):
-                st.session_state.gemini_file = client.files.upload(
+        if target_upload is not None and not st.session_state.dst_files:
+            with st.spinner("Uploading target study to Gemini..."):
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+                    tmp.write(target_upload.read())
+                    tmp_path = tmp.name
+                gemini_file = client.files.upload(
                     file=tmp_path,
                     config=dict(mime_type="application/pdf")
                 )
+                os.unlink(tmp_path)
+                st.session_state.dst_files = [gemini_file]
+            st.success(f"'{target_upload.name}' uploaded. Generating critique...")
+            st.session_state.critique_generated = False
 
-            os.unlink(tmp_path)
-            st.success(f"'{uploaded_file.name}' uploaded successfully. You can now ask questions about it.")
-
-        if uploaded_file is None and st.session_state.gemini_file is not None:
-            st.session_state.gemini_file = None
+        if target_upload is None and st.session_state.dst_files:
+            st.session_state.dst_files = []
             st.session_state.messages = []
+            st.session_state.critique_generated = False
 
     else:  # Paste Text
-        pasted_text = st.text_area("Paste the study text here", height=200)
-        if pasted_text:
-            st.session_state.study_text = pasted_text
-            st.success(f"Text loaded ({len(pasted_text)} characters). You can now ask questions about it.")
-        else:
-            st.session_state.study_text = None
+        st.session_state.dst_files = []
+        pasted_text = st.text_area("Paste the target study text here", height=200)
 
-    # Display existing chat messages
+        if pasted_text and pasted_text != st.session_state.dst_text:
+            st.session_state.dst_text = pasted_text
+            st.session_state.messages = []
+            st.session_state.critique_generated = False
+        elif not pasted_text:
+            st.session_state.dst_text = None
+            st.session_state.critique_generated = False
+
+        if st.session_state.dst_text:
+            st.success(f"Text loaded ({len(st.session_state.dst_text)} characters).")
+
+    # --- Auto-generate critique on first upload ---
+    has_target = st.session_state.dst_files or st.session_state.dst_text
+    if has_target and not st.session_state.critique_generated:
+        prompt1 = "Given the following reference HRI papers: "
+        prompt2 = ". Generate an in-depth critique of this study design: "
+        prompt3 = ". Please make sure to highlight where tenets of good experimental study design are violated."
+
+        if st.session_state.src_files:
+            contents = [prompt1, *st.session_state.src_files, prompt2]
+        else:
+            contents = [prompt2]
+
+        if st.session_state.dst_files:
+            contents += [*st.session_state.dst_files, prompt3]
+        else:
+            contents += [st.session_state.dst_text, prompt3]
+
+        with st.spinner("Generating initial critique..."):
+            response = client.models.generate_content(
+                model="gemini-2.0-flash",
+                contents=contents
+            )
+
+        critique = response.text
+        st.session_state.messages.append({"role": "assistant", "content": critique})
+        st.session_state.critique_generated = True
+
+    # --- Display chat messages ---
+    st.divider()
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
-    if prompt := st.chat_input("Ask a question about the study..."):
+    # --- Chat input for follow-up questions ---
+    if prompt := st.chat_input("Ask a follow-up question about the study..."):
 
         st.session_state.messages.append({"role": "user", "content": prompt})
         with st.chat_message("user"):
             st.markdown(prompt)
 
-        # Build conversation history in the new client style
         history = [
             genai.types.Content(
                 role="user" if m["role"] == "user" else "model",
@@ -76,21 +135,20 @@ else:
             for m in st.session_state.messages[:-1]
         ]
 
-        # Build current message parts based on input mode
-        if st.session_state.gemini_file is not None:
+        if st.session_state.dst_files:
             current_parts = [
                 genai.types.Part(
-                    file_data=genai.types.FileData(file_uri=st.session_state.gemini_file.uri)
+                    file_data=genai.types.FileData(file_uri=st.session_state.dst_files[0].uri)
                 ),
                 genai.types.Part(text=prompt)
             ]
-        elif st.session_state.study_text is not None:
-            current_parts = [genai.types.Part(text=f"Here is the study text:\n\n{st.session_state.study_text}\n\n{prompt}")]
+        elif st.session_state.dst_text:
+            current_parts = [genai.types.Part(text=f"Here is the study text:\n\n{st.session_state.dst_text}\n\n{prompt}")]
         else:
             current_parts = [genai.types.Part(text=prompt)]
 
         stream = client.models.generate_content_stream(
-            model="gemini-2.5-flash",
+            model="gemini-2.0-flash",
             contents=history + [
                 genai.types.Content(role="user", parts=current_parts)
             ]

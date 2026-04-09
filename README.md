@@ -1,4 +1,4 @@
-# 🤖⚡💬 
+# 🤖⚡💬 hricritiq
 
 A Streamlit chatbot for critiquing Human-Robot Interaction studies using Google's Gemini & Vertex AI Platforms.
 

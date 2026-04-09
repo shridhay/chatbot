@@ -5,7 +5,7 @@ import os
 
 st.title("HRI Study Critique")
 st.write(
-    "Upload an HRI study design as a PDF or paste as plaintext, then chat with Gemini about it. "
+    "Upload an HRI study design as a PDF or paste as plaintext, Gemini will provide feedback on your study design. "
     "Get a Gemini API key at [Google AI Studio](https://aistudio.google.com/app/apikey)."
 )
 
@@ -49,11 +49,12 @@ else:
             st.session_state.messages = []
 
     else:  # Paste Text
-        st.session_state.gemini_file = None
-
         pasted_text = st.text_area("Paste the study text here", height=200)
         if pasted_text:
             st.session_state.study_text = pasted_text
+            st.success(f"Text loaded ({len(pasted_text)} characters). You can now ask questions about it.")
+        else:
+            st.session_state.study_text = None
 
     # Display existing chat messages
     for message in st.session_state.messages:

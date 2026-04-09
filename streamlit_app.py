@@ -106,7 +106,7 @@ else:
 
         with st.spinner("Generating initial critique..."):
             response = client.models.generate_content(
-                model="gemini-2.0-flash",
+                model="gemini-2.5-flash",
                 contents=contents
             )
 
@@ -148,7 +148,7 @@ else:
             current_parts = [genai.types.Part(text=prompt)]
 
         stream = client.models.generate_content_stream(
-            model="gemini-2.0-flash",
+            model="gemini-2.5-flash",
             contents=history + [
                 genai.types.Content(role="user", parts=current_parts)
             ]

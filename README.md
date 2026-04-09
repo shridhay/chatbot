@@ -27,7 +27,7 @@ A Streamlit chatbot for critiquing Human-Robot Interaction studies using Google'
 
 6. Run the app:
 ```
-   $ streamlit run streamlit_app.py
+   $ streamlit run app.py
 ```
 
 7. Add your Google Gemini API key in the app UI — get one at [Google AI Studio](https://aistudio.google.com/app/apikey).

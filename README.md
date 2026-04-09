@@ -9,13 +9,13 @@ A Streamlit chatbot for critiquing Human-Robot Interaction studies using Google'
 2. penv
 
 ```
-python -m venv .venv          
+   $ python -m venv .venv          
 ```
    
 3. Activate virtual environment
    
 ```
-source .venv/bin/activate     
+   $ source .venv/bin/activate     
 ```
 
 4. Install the requirements

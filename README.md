@@ -3,11 +3,11 @@
 A Streamlit chatbot for critiquing Human-Robot Interaction studies using Google's Gemini & Vertex AI Platforms.
 ### How to run it on your own machine
 
-1. Download the code as a .zip file using the **"<> Code"** button above, then unzip it and place it in your desktop folder.
+1. Download the code as a .zip file using the **"<> Code"** button above, then unzip it and place it in your downloads folder.
 
 3. Open a terminal and navigate to the project folder:
 ```
-   $ cd desktop/hricritiq-main
+   $ cd downloads/hricritiq-main
 ```
 
 3. Create a virtual environment:

@@ -3,6 +3,7 @@ from google import genai
 from pathlib import Path
 import tempfile
 import os
+import re
 
 st.title("HRI Study Critique")
 st.write(
@@ -23,6 +24,10 @@ else:
         st.session_state.messages = []
     if "src_files" not in st.session_state:
         st.session_state.src_files = []
+    if "src_names" not in st.session_state:
+        st.session_state.src_names = []
+    if "excluded_refs" not in st.session_state:
+        st.session_state.excluded_refs = set()
     if "dst_files" not in st.session_state:
         st.session_state.dst_files = []
     if "dst_text" not in st.session_state:
@@ -45,9 +50,29 @@ else:
                         config=dict(mime_type="application/pdf")
                     )
                     st.session_state.src_files.append(gemini_file)
+                    st.session_state.src_names.append(pdf_path.name)
             st.success(f"✓ Loaded {len(pdf_files)} reference papers from `{REFERENCE_PAPERS_PATH}`")
         else:
             st.warning(f"No PDFs found in `{REFERENCE_PAPERS_PATH}`. Continuing without reference papers.")
+
+    # --- Reference paper selection ---
+    if st.session_state.src_files:
+        st.subheader("Reference Papers")
+        st.write("Uncheck any papers you want to exclude from the critique:")
+
+        for i, name in enumerate(st.session_state.src_names):
+            included = st.checkbox(
+                name,
+                value=i not in st.session_state.excluded_refs,
+                key=f"ref_{i}"
+            )
+            if not included:
+                st.session_state.excluded_refs.add(i)
+            else:
+                st.session_state.excluded_refs.discard(i)
+
+        active_count = len(st.session_state.src_files) - len(st.session_state.excluded_refs)
+        st.caption(f"{active_count} of {len(st.session_state.src_files)} reference papers active.")
 
     # --- Target study ---
     st.subheader("Target Study Design")
@@ -108,8 +133,14 @@ else:
             "Each point should start with a number and period, e.g. '1. ', '2. ', etc."
         )
 
-        if st.session_state.src_files:
-            contents = [prompt1, *st.session_state.src_files, prompt2]
+        # Build active reference files, excluding unchecked ones
+        active_src_files = [
+            f for i, f in enumerate(st.session_state.src_files)
+            if i not in st.session_state.excluded_refs
+        ]
+
+        if active_src_files:
+            contents = [prompt1, *active_src_files, prompt2]
         else:
             contents = [prompt2]
 
@@ -124,14 +155,10 @@ else:
                 contents=contents
             )
 
-        # Parse into individual numbered points
-        import re
         raw = response.text
         points = re.split(r'\n(?=\d+\.)', raw.strip())
         st.session_state.critique_points = [p.strip() for p in points if p.strip()]
         st.session_state.novelty_checks = {i: False for i in range(len(st.session_state.critique_points))}
-
-        # Store full critique in chat history for follow-up context
         st.session_state.messages.append({"role": "assistant", "content": raw})
         st.session_state.critique_generated = True
 
@@ -145,7 +172,7 @@ else:
             col1, col2 = st.columns([0.05, 0.95])
             with col1:
                 st.session_state.novelty_checks[i] = st.checkbox(
-                    "", 
+                    "",
                     value=st.session_state.novelty_checks.get(i, False),
                     key=f"novelty_{i}"
                 )
@@ -155,12 +182,11 @@ else:
                 else:
                     st.markdown(point)
 
-        # Summary of checked points
         checked = [st.session_state.critique_points[i] for i, v in st.session_state.novelty_checks.items() if v]
         if checked:
             st.info(f"✓ You have marked {len(checked)} of {len(st.session_state.critique_points)} points as novel.")
 
-    # --- Display follow-up chat messages (skip first assistant message, already shown above) ---
+    # --- Display follow-up chat messages ---
     st.divider()
     follow_up_messages = st.session_state.messages[1:] if st.session_state.messages else []
     for message in follow_up_messages:

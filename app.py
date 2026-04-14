@@ -29,6 +29,10 @@ else:
         st.session_state.dst_text = None
     if "critique_generated" not in st.session_state:
         st.session_state.critique_generated = False
+    if "critique_points" not in st.session_state:
+        st.session_state.critique_points = []
+    if "novelty_checks" not in st.session_state:
+        st.session_state.novelty_checks = {}
 
     # --- Hardcoded reference papers ---
     if not st.session_state.src_files:
@@ -66,11 +70,15 @@ else:
                 st.session_state.dst_files = [gemini_file]
             st.success(f"'{target_upload.name}' uploaded. Generating critique...")
             st.session_state.critique_generated = False
+            st.session_state.critique_points = []
+            st.session_state.novelty_checks = {}
 
         if target_upload is None and st.session_state.dst_files:
             st.session_state.dst_files = []
             st.session_state.messages = []
             st.session_state.critique_generated = False
+            st.session_state.critique_points = []
+            st.session_state.novelty_checks = {}
 
     else:  # Paste Text
         st.session_state.dst_files = []
@@ -80,6 +88,8 @@ else:
             st.session_state.dst_text = pasted_text
             st.session_state.messages = []
             st.session_state.critique_generated = False
+            st.session_state.critique_points = []
+            st.session_state.novelty_checks = {}
         elif not pasted_text:
             st.session_state.dst_text = None
             st.session_state.critique_generated = False
@@ -92,7 +102,11 @@ else:
     if has_target and not st.session_state.critique_generated:
         prompt1 = "Given the following reference HRI papers: "
         prompt2 = ". Generate an in-depth critique of this study design: "
-        prompt3 = ". Please make sure to highlight where tenets of good experimental study design are violated."
+        prompt3 = (
+            ". Please make sure to highlight where tenets of good experimental study design are violated. "
+            "Format your response as a numbered list where each item is a single distinct critique point. "
+            "Each point should start with a number and period, e.g. '1. ', '2. ', etc."
+        )
 
         if st.session_state.src_files:
             contents = [prompt1, *st.session_state.src_files, prompt2]
@@ -110,13 +124,46 @@ else:
                 contents=contents
             )
 
-        critique = response.text
-        st.session_state.messages.append({"role": "assistant", "content": critique})
+        # Parse into individual numbered points
+        import re
+        raw = response.text
+        points = re.split(r'\n(?=\d+\.)', raw.strip())
+        st.session_state.critique_points = [p.strip() for p in points if p.strip()]
+        st.session_state.novelty_checks = {i: False for i in range(len(st.session_state.critique_points))}
+
+        # Store full critique in chat history for follow-up context
+        st.session_state.messages.append({"role": "assistant", "content": raw})
         st.session_state.critique_generated = True
 
-    # --- Display chat messages ---
+    # --- Display critique with novelty checkboxes ---
+    if st.session_state.critique_points:
+        st.divider()
+        st.subheader("Initial Critique")
+        st.write("Check any points you consider **novel** contributions or findings:")
+
+        for i, point in enumerate(st.session_state.critique_points):
+            col1, col2 = st.columns([0.05, 0.95])
+            with col1:
+                st.session_state.novelty_checks[i] = st.checkbox(
+                    "", 
+                    value=st.session_state.novelty_checks.get(i, False),
+                    key=f"novelty_{i}"
+                )
+            with col2:
+                if st.session_state.novelty_checks.get(i):
+                    st.success(point)
+                else:
+                    st.markdown(point)
+
+        # Summary of checked points
+        checked = [st.session_state.critique_points[i] for i, v in st.session_state.novelty_checks.items() if v]
+        if checked:
+            st.info(f"✓ You have marked {len(checked)} of {len(st.session_state.critique_points)} points as novel.")
+
+    # --- Display follow-up chat messages (skip first assistant message, already shown above) ---
     st.divider()
-    for message in st.session_state.messages:
+    follow_up_messages = st.session_state.messages[1:] if st.session_state.messages else []
+    for message in follow_up_messages:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 

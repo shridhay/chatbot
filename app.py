@@ -38,6 +38,12 @@ else:
         st.session_state.critique_points = []
     if "novelty_checks" not in st.session_state:
         st.session_state.novelty_checks = {}
+    if "submitted" not in st.session_state:
+        st.session_state.submitted = False
+    if "exclusion_reasons" not in st.session_state:
+        st.session_state.exclusion_reasons = {}
+    if "novelty_reasons" not in st.session_state:
+        st.session_state.novelty_reasons = {}
 
     # --- Hardcoded reference papers ---
     if not st.session_state.src_files:
@@ -97,6 +103,9 @@ else:
             st.session_state.critique_generated = False
             st.session_state.critique_points = []
             st.session_state.novelty_checks = {}
+            st.session_state.submitted = False
+            st.session_state.exclusion_reasons = {}
+            st.session_state.novelty_reasons = {}
 
         if target_upload is None and st.session_state.dst_files:
             st.session_state.dst_files = []
@@ -104,6 +113,9 @@ else:
             st.session_state.critique_generated = False
             st.session_state.critique_points = []
             st.session_state.novelty_checks = {}
+            st.session_state.submitted = False
+            st.session_state.exclusion_reasons = {}
+            st.session_state.novelty_reasons = {}
 
     else:  # Paste Text
         st.session_state.dst_files = []
@@ -115,6 +127,9 @@ else:
             st.session_state.critique_generated = False
             st.session_state.critique_points = []
             st.session_state.novelty_checks = {}
+            st.session_state.submitted = False
+            st.session_state.exclusion_reasons = {}
+            st.session_state.novelty_reasons = {}
         elif not pasted_text:
             st.session_state.dst_text = None
             st.session_state.critique_generated = False
@@ -133,7 +148,6 @@ else:
             "Each point should start with a number and period, e.g. '1. ', '2. ', etc."
         )
 
-        # Build active reference files, excluding unchecked ones
         active_src_files = [
             f for i, f in enumerate(st.session_state.src_files)
             if i not in st.session_state.excluded_refs
@@ -163,7 +177,7 @@ else:
         st.session_state.critique_generated = True
 
     # --- Display critique with novelty checkboxes ---
-    if st.session_state.critique_points:
+    if st.session_state.critique_points and not st.session_state.submitted:
         st.divider()
         st.subheader("Initial Critique")
         st.write("Check any points you consider **novel** contributions or findings:")
@@ -186,50 +200,97 @@ else:
         if checked:
             st.info(f"✓ You have marked {len(checked)} of {len(st.session_state.critique_points)} points as novel.")
 
-    # --- Display follow-up chat messages ---
-    st.divider()
-    follow_up_messages = st.session_state.messages[1:] if st.session_state.messages else []
-    for message in follow_up_messages:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
+        st.divider()
+        if st.button("Submit", type="primary"):
+            st.session_state.submitted = True
+            st.rerun()
 
-    # --- Chat input for follow-up questions ---
-    if prompt := st.chat_input("Ask a follow-up question about the study..."):
+    # --- Post-submit explanation prompts ---
+    elif st.session_state.submitted:
+        st.divider()
+        st.subheader("Review Submitted")
 
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
-            st.markdown(prompt)
+        has_exclusions = len(st.session_state.excluded_refs) > 0
+        has_novel = any(st.session_state.novelty_checks.values())
 
-        history = [
-            genai.types.Content(
-                role="user" if m["role"] == "user" else "model",
-                parts=[genai.types.Part(text=m["content"])]
-            )
-            for m in st.session_state.messages[:-1]
-        ]
-
-        if st.session_state.dst_files:
-            current_parts = [
-                genai.types.Part(
-                    file_data=genai.types.FileData(file_uri=st.session_state.dst_files[0].uri)
-                ),
-                genai.types.Part(text=prompt)
-            ]
-        elif st.session_state.dst_text:
-            current_parts = [genai.types.Part(text=f"Here is the study text:\n\n{st.session_state.dst_text}\n\n{prompt}")]
+        if not has_exclusions and not has_novel:
+            st.info("No papers were excluded and no critique points were marked as novel. Nothing to explain!")
         else:
-            current_parts = [genai.types.Part(text=prompt)]
+            st.write("Please provide explanations below, then scroll down to continue to the chat.")
 
-        stream = client.models.generate_content_stream(
-            model="gemini-2.5-flash",
-            contents=history + [
-                genai.types.Content(role="user", parts=current_parts)
+            # Exclusion reason prompts
+            if has_exclusions:
+                st.subheader("Excluded Reference Papers")
+                st.write("Why did you exclude the following papers?")
+                for i in sorted(st.session_state.excluded_refs):
+                    name = st.session_state.src_names[i]
+                    st.session_state.exclusion_reasons[i] = st.text_area(
+                        f"Reason for excluding `{name}`:",
+                        value=st.session_state.exclusion_reasons.get(i, ""),
+                        key=f"excl_reason_{i}",
+                        height=100
+                    )
+
+            # Novelty reason prompts
+            if has_novel:
+                st.subheader("Novel Critique Points")
+                st.write("Why did you mark the following points as novel?")
+                for i, is_novel in st.session_state.novelty_checks.items():
+                    if is_novel:
+                        point = st.session_state.critique_points[i]
+                        st.session_state.novelty_reasons[i] = st.text_area(
+                            f"Why is this point novel?",
+                            value=st.session_state.novelty_reasons.get(i, ""),
+                            key=f"novel_reason_{i}",
+                            height=100,
+                            help=point
+                        )
+                        st.caption(f"> {point[:200]}{'...' if len(point) > 200 else ''}")
+
+        # --- Display follow-up chat messages ---
+        st.divider()
+        follow_up_messages = st.session_state.messages[1:] if st.session_state.messages else []
+        for message in follow_up_messages:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+
+        # --- Chat input for follow-up questions ---
+        if prompt := st.chat_input("Ask a follow-up question about the study..."):
+
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            with st.chat_message("user"):
+                st.markdown(prompt)
+
+            history = [
+                genai.types.Content(
+                    role="user" if m["role"] == "user" else "model",
+                    parts=[genai.types.Part(text=m["content"])]
+                )
+                for m in st.session_state.messages[:-1]
             ]
-        )
 
-        with st.chat_message("assistant"):
-            response = st.write_stream(
-                (chunk.text for chunk in stream if hasattr(chunk, "text") and chunk.text)
+            if st.session_state.dst_files:
+                current_parts = [
+                    genai.types.Part(
+                        file_data=genai.types.FileData(file_uri=st.session_state.dst_files[0].uri)
+                    ),
+                    genai.types.Part(text=prompt)
+                ]
+            elif st.session_state.dst_text:
+                current_parts = [genai.types.Part(text=f"Here is the study text:\n\n{st.session_state.dst_text}\n\n{prompt}")]
+            else:
+                current_parts = [genai.types.Part(text=prompt)]
+
+            stream = client.models.generate_content_stream(
+                model="gemini-2.5-flash",
+                contents=history + [
+                    genai.types.Content(role="user", parts=current_parts)
+                ]
             )
 
-        st.session_state.messages.append({"role": "assistant", "content": response})
+            with st.chat_message("assistant"):
+                response = st.write_stream(
+                    (chunk.text for chunk in stream if hasattr(chunk, "text") and chunk.text)
+                )
+
+            st.session_state.messages.append({"role": "assistant", "content": response})

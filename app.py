@@ -5,6 +5,26 @@ import tempfile
 import os
 import re
 
+def check_password():
+    if "authenticated" not in st.session_state:
+        st.session_state.authenticated = False
+
+    if not st.session_state.authenticated:
+        st.title("Login")
+        password = st.text_input("Enter password", type="password")
+        if st.button("Login"):
+            if password == st.secrets["APP_PASSWORD"]:
+                st.session_state.authenticated = True
+                st.rerun()
+            else:
+                st.error("Incorrect password")
+        st.stop()
+
+check_password()
+
+# --- rest of your app below ---
+st.title("HRI Study Critique")
+
 st.title("HRI Study Critique")
 st.write(
     "Upload a target study design as a PDF or paste as plaintext. "

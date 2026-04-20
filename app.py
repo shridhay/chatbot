@@ -22,9 +22,6 @@ def check_password():
 
 check_password()
 
-# --- rest of your app below ---
-st.title("HRI Study Critique")
-
 st.title("HRI Study Critique")
 st.write(
     "Upload a target study design as a PDF or paste as plaintext. "

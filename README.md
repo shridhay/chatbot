@@ -30,4 +30,4 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-7. Add your Google Gemini API key in the app UI — get one at [Google AI Studio](https://aistudio.google.com/app/apikey).
+7. Add your Google Gemini API key in the app UI or get one at [Google AI Studio](https://aistudio.google.com/app/apikey).
